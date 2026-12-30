@@ -969,9 +969,13 @@ order by
 
 -- AssetJobRepository.streamForOcrJob
 select
-  "asset"."id"
+  "asset"."id",
+  "asset_exif"."exifImageWidth",
+  "asset_exif"."exifImageHeight",
+  "asset_exif"."orientation"
 from
   "asset"
+  left join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
   left join "asset_job_status" on "asset_job_status"."assetId" = "asset"."id"
 where
   (

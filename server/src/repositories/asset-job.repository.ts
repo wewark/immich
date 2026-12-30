@@ -442,7 +442,8 @@ export class AssetJobRepository {
   streamForOcrJob(force: boolean | undefined, models: Array<{ modelName: string; optionsHash: string }>) {
     return this.db
       .selectFrom('asset')
-      .select(['asset.id'])
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select(['asset.id', 'asset_exif.exifImageWidth', 'asset_exif.exifImageHeight', 'asset_exif.orientation'])
       .$if(!force, (qb) =>
         qb.leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id').where((eb) =>
           eb.or([

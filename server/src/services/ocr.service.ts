@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { chunk } from 'lodash-es';
+import { JOBS_ASSET_PAGINATION_SIZE } from 'src/constants.js';
 import { OnJob } from 'src/decorators.js';
 import { AssetVisibility, JobName, JobStatus, QueueName } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -8,6 +10,7 @@ import { batched, isOcrEnabled } from 'src/utils/misc.js';
 import {
   getOcrModelNames,
   getOcrOptionsHash,
+  getOcrShapeBucket,
   parseOcrResults,
   type OcrModelResult,
 } from 'src/utils/ocr.js';
@@ -28,8 +31,23 @@ export class OcrService extends BaseService {
     const optionsHash = getOcrOptionsHash(machineLearning.ocr);
     const models = getOcrModelNames(machineLearning.ocr).map((modelName) => ({ modelName, optionsHash }));
 
+    const buckets = new Map<number, string[]>();
     for await (const assets of batched(this.assetJobRepository.streamForOcrJob(force, models))) {
-      await this.jobRepository.queueAll(assets.map((asset) => ({ name: JobName.Ocr, data: { id: asset.id } })));
+      for (const asset of assets) {
+        const bucket = getOcrShapeBucket(asset, machineLearning.ocr.maxResolution);
+        const ids = buckets.get(bucket);
+        if (ids) {
+          ids.push(asset.id);
+        } else {
+          buckets.set(bucket, [asset.id]);
+        }
+      }
+    }
+
+    for (const bucket of buckets.keys().toArray().sort((a, b) => a - b)) {
+      for (const ids of chunk(buckets.get(bucket)!, JOBS_ASSET_PAGINATION_SIZE)) {
+        await this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.Ocr, data: { id } })));
+      }
     }
 
     return JobStatus.Success;
