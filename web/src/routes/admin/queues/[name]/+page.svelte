@@ -4,6 +4,7 @@
   import { getQueueQuery, getQueuesQuery } from '#lib/queries/queue.query.ts';
   import { Route } from '#lib/route.ts';
   import { asQueueItem, getQueueActions } from '#lib/services/queue.service.ts';
+  import type { QueueWithRun } from '#lib/types.ts';
   import {
     Badge,
     Card,
@@ -18,6 +19,7 @@
   } from '@immich/ui';
   import { mdiClockTimeTwoOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
+  import QueueRunStats from '../QueueRunStats.svelte';
   import type { PageData } from './$types';
   import QueueGraph from './QueueGraph.svelte';
 
@@ -33,6 +35,7 @@
   };
 
   const queue = $derived(queries.queue.data);
+  const run = $derived((queue as QueueWithRun).run);
 
   const { Pause, Resume, Empty, RemoveFailedJobs } = $derived(getQueueActions($t, queue));
   const item = $derived(asQueueItem($t, queue));
@@ -61,6 +64,12 @@
           <Badge color="danger">{$t('failed_count', { values: { count: queue.statistics.failed } })}</Badge>
         {/if}
       </div>
+
+      {#if run && run.total > 0}
+        <div class="mt-4 rounded-2xl bg-gray-100 p-5 dark:bg-immich-dark-gray">
+          <QueueRunStats {queue} detailed />
+        </div>
+      {/if}
 
       <div class="mt-8">
         <Card color="secondary">

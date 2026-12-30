@@ -8,6 +8,17 @@ export type LatLng = { lng: number; lat: number };
 
 export type QueueSnapshot = { timestamp: number; snapshot?: QueueResponseDto[] };
 
+export type QueueRun = {
+  startedAt: number;
+  elapsedMs: number;
+  total: number;
+  processed: number;
+  failed: number;
+  durationMs: number;
+};
+
+export type QueueWithRun = QueueResponseDto & { run?: QueueRun };
+
 export type HeaderButtonActionItem = ActionItem & { data?: { title?: string } };
 
 export enum UploadState {
