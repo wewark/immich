@@ -199,7 +199,7 @@ export class QueueService extends BaseService {
     const [statistics, isPaused, run] = await Promise.all([
       this.jobRepository.getJobCounts(name),
       this.jobRepository.isPaused(name),
-      name === QueueName.Ocr ? this.jobRepository.getQueueRun(name) : Promise.resolve(null),
+      this.jobRepository.getQueueRun(name),
     ]);
     if (!run) {
       return { name, isPaused, statistics: { ...statistics, paused: 0 } };
@@ -210,6 +210,7 @@ export class QueueService extends BaseService {
       0,
       now - run.startedAt - run.pausedMs - (run.pausedAt ? Math.max(0, now - run.pausedAt) : 0),
     );
+    const total = run.processed + statistics.waiting + statistics.active + statistics.delayed;
 
     return {
       name,
@@ -218,7 +219,7 @@ export class QueueService extends BaseService {
       run: {
         startedAt: run.startedAt,
         elapsedMs,
-        total: run.total,
+        total,
         processed: run.processed,
         failed: run.failed,
         durationMs: run.durationMs,
