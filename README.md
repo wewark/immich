@@ -49,6 +49,9 @@
 </p>
 
 
+> [!IMPORTANT]
+> **Personal fork:** This repository is a personal fork of Immich maintained on the `fork/arabic-ocr` branch (based on `v4.0.1`). It adds Arabic PP-OCRv5 OCR, multi-model OCR, and per-model OCR result caching. See [fork/README.md](fork/README.md) for build and upgrade instructions. Upstream PR branches (`feat/*`) are left untouched.
+
 > [!WARNING]
 > ⚠️ Always follow [3-2-1](https://www.backblaze.com/blog/the-3-2-1-backup-strategy/) backup plan for your precious photos and videos!
 > 
