@@ -29,6 +29,65 @@ export const getOcrOptionsHash = (ocr: {
     )
     .digest('hex');
 
+const DETECTION_RATIOS = [1, 4 / 3, 3 / 2, 2];
+const ROTATED_ORIENTATIONS = new Set(['5', '6', '7', '8']);
+
+const roundTo32 = (value: number) => Math.max(Math.round(value / 32) * 32, 32);
+
+const getDetectionCanvases = (maxResolution: number) => {
+  const size = Math.ceil(maxResolution / 32) * 32;
+  const canvases: Array<{ height: number; width: number }> = [];
+  const seen = new Set<string>();
+  for (const ratio of DETECTION_RATIOS) {
+    const long = Math.ceil((ratio * size) / 32) * 32;
+    for (const [height, width] of [
+      [long, size],
+      [size, long],
+    ]) {
+      const key = `${height}x${width}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      canvases.push({ height, width });
+    }
+  }
+  return canvases;
+};
+
+export const getOcrShapeBucket = (
+  asset: { exifImageWidth?: number | null; exifImageHeight?: number | null; orientation?: string | null },
+  maxResolution: number,
+): number => {
+  let width = asset.exifImageWidth;
+  let height = asset.exifImageHeight;
+  if (!width || !height || width <= 0 || height <= 0) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  if (asset.orientation && ROTATED_ORIENTATIONS.has(asset.orientation)) {
+    [width, height] = [height, width];
+  }
+
+  const size = Math.ceil(maxResolution / 32) * 32;
+  const ratio = Math.min(size / Math.min(width, height), 1);
+  const contentWidth = roundTo32(width * ratio);
+  const contentHeight = roundTo32(height * ratio);
+  let bestIndex = 0;
+  let bestScale = -1;
+  let bestArea = Infinity;
+  for (const [index, canvas] of getDetectionCanvases(maxResolution).entries()) {
+    const scale = Math.min(canvas.height / contentHeight, canvas.width / contentWidth, 1);
+    const area = canvas.height * canvas.width;
+    if (!(scale > bestScale + 1e-9 || (Math.abs(scale - bestScale) <= 1e-9 && area < bestArea))) {
+      continue;
+    }
+    bestIndex = index;
+    bestScale = scale;
+    bestArea = area;
+  }
+  return bestIndex;
+};
+
 type OcrBox = {
   box: number[];
   boxScore: number;

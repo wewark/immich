@@ -66,6 +66,22 @@ describe(OcrService.name, () => {
         { modelName: 'PP-OCRv5_mobile', optionsHash: expect.any(String) },
       ]);
     });
+
+    it('should queue assets grouped by detection shape', async () => {
+      const landscape = { id: 'landscape', exifImageWidth: 4000, exifImageHeight: 3000, orientation: '1' };
+      const portrait = { id: 'portrait', exifImageWidth: 3000, exifImageHeight: 4000, orientation: '1' };
+      const rotated = { id: 'rotated', exifImageWidth: 3000, exifImageHeight: 4000, orientation: '6' };
+      const unknown = { id: 'unknown', exifImageWidth: null, exifImageHeight: null, orientation: null };
+      mocks.assetJob.streamForOcrJob.mockReturnValue(makeStream([landscape, unknown, rotated, portrait]));
+
+      await sut.handleQueueOcr({ force: false });
+
+      expect(mocks.job.queueAll.mock.calls.map(([items]) => items.map((item: any) => item.data.id))).toEqual([
+        ['portrait'],
+        ['landscape', 'rotated'],
+        ['unknown'],
+      ]);
+    });
   });
 
   describe('handleOcr', () => {
