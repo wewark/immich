@@ -36,7 +36,7 @@
 
   const total = $derived(run?.total ?? 0);
   const processed = $derived(run?.processed ?? 0);
-  const remaining = $derived(queue.statistics.waiting + queue.statistics.active);
+  const remaining = $derived(queue.statistics.waiting + queue.statistics.active + queue.statistics.delayed);
   const percent = $derived(total > 0 ? Math.min(100, (processed / total) * 100) : 0);
   const finished = $derived(total > 0 && remaining === 0 && processed >= total);
   const etaMs = $derived(rate && rate > 0 ? (remaining / rate) * 1000 : null);

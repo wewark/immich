@@ -23,7 +23,6 @@ type JobMapItem = {
 
 export type QueueRunRecord = {
   startedAt: number;
-  total: number;
   processed: number;
   failed: number;
   durationMs: number;
@@ -32,6 +31,35 @@ export type QueueRunRecord = {
 };
 
 const WORKER_WATCH_INTERVAL_MS = 30_000;
+
+const QUEUE_RUN_START_JOBS = new Set<JobName>([
+  JobName.AssetDetectFacesQueueAll,
+  JobName.AssetDetectDuplicatesQueueAll,
+  JobName.AssetEncodeVideoQueueAll,
+  JobName.AssetExtractMetadataQueueAll,
+  JobName.AssetGenerateThumbnailsQueueAll,
+  JobName.AssetUploadCleanupQueueAll,
+  JobName.FacialRecognitionQueueAll,
+  JobName.FileMigrationQueueAll,
+  JobName.IntegrityMissingFilesQueueAll,
+  JobName.IntegrityUntrackedFilesQueueAll,
+  JobName.LibraryScanQueueAll,
+  JobName.LibrarySyncFilesQueueAll,
+  JobName.OcrQueueAll,
+  JobName.SidecarQueueAll,
+  JobName.SmartSearchQueueAll,
+]);
+
+const RECORD_QUEUE_RUN_JOB = `
+if redis.call('exists', KEYS[1]) == 0 then
+  return 0
+end
+redis.call('hincrby', KEYS[1], 'processed', 1)
+redis.call('hincrby', KEYS[1], 'durationMs', tonumber(ARGV[1]))
+if ARGV[2] == '1' then
+  redis.call('hincrby', KEYS[1], 'failed', 1)
+end
+return 1`;
 
 @Injectable()
 export class JobRepository {
@@ -155,7 +183,25 @@ export class JobRepository {
       return JobStatus.Skipped;
     }
 
-    return item.handler(data);
+    const isRunStart = QUEUE_RUN_START_JOBS.has(name as JobName);
+    if (isRunStart) {
+      await this.startQueueRun(item.queueName);
+    }
+
+    const startedAt = Date.now();
+    let failed = false;
+    try {
+      const status = await item.handler(data);
+      failed = status === JobStatus.Failed;
+      return status;
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      if (!isRunStart) {
+        await this.recordQueueRunJob(item.queueName, Date.now() - startedAt, failed);
+      }
+    }
   }
 
   setConcurrency(queueName: QueueName, concurrency: number) {
@@ -179,16 +225,12 @@ export class JobRepository {
   }
 
   async pause(name: QueueName) {
-    if (name === QueueName.Ocr) {
-      await this.markQueueRunPaused(name);
-    }
+    await this.markQueueRunPaused(name);
     return this.getQueue(name).pause();
   }
 
   async resume(name: QueueName) {
-    if (name === QueueName.Ocr) {
-      await this.markQueueRunResumed(name);
-    }
+    await this.markQueueRunResumed(name);
     return this.getQueue(name).resume();
   }
 
@@ -218,7 +260,7 @@ export class JobRepository {
     ) as unknown as Promise<JobCounts>;
   }
 
-  async startQueueRun(queueName: QueueName, total: number): Promise<void> {
+  async startQueueRun(queueName: QueueName): Promise<void> {
     try {
       const key = this.queueRunKey(queueName);
       const now = Date.now();
@@ -227,7 +269,6 @@ export class JobRepository {
         .del(key)
         .hset(key, {
           startedAt: now,
-          total,
           processed: 0,
           failed: 0,
           durationMs: 0,
@@ -243,13 +284,7 @@ export class JobRepository {
   async recordQueueRunJob(queueName: QueueName, durationMs: number, failed: boolean): Promise<void> {
     try {
       const key = this.queueRunKey(queueName);
-      const pipeline = this.getRedis().pipeline();
-      pipeline.hincrby(key, 'processed', 1);
-      pipeline.hincrby(key, 'durationMs', Math.max(0, Math.round(durationMs)));
-      if (failed) {
-        pipeline.hincrby(key, 'failed', 1);
-      }
-      await pipeline.exec();
+      await this.getRedis().eval(RECORD_QUEUE_RUN_JOB, 1, key, Math.max(0, Math.round(durationMs)), failed ? '1' : '0');
     } catch (error) {
       this.logger.debug(`Unable to record queue run stats: ${this.errorMessage(error)}`);
     }
@@ -263,7 +298,6 @@ export class JobRepository {
       }
       return {
         startedAt: Number(data.startedAt),
-        total: Number(data.total ?? 0),
         processed: Number(data.processed ?? 0),
         failed: Number(data.failed ?? 0),
         durationMs: Number(data.durationMs ?? 0),
