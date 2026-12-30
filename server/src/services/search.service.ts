@@ -36,6 +36,7 @@ import {
   encodeSmartCursor,
 } from 'src/utils/search-cursor.js';
 import { applyLockedVisibilityPolicy, collectFilterIds } from 'src/utils/search-filter.js';
+import { getSearchTextLanguage } from 'src/utils/search-language.js';
 
 @Injectable()
 export class SearchService extends BaseService {
@@ -336,12 +337,13 @@ export class SearchService extends BaseService {
     machineLearning: SystemConfig['machineLearning'],
   ): Promise<string> {
     if (dto.query) {
-      const key = machineLearning.clip.modelName + dto.query + dto.language;
+      const language = getSearchTextLanguage(dto.query, dto.language);
+      const key = machineLearning.clip.modelName + dto.query + language;
       let embedding = this.embeddingCache.get(key);
       if (!embedding) {
         embedding = await this.machineLearningRepository.encodeText(dto.query, {
           modelName: machineLearning.clip.modelName,
-          language: dto.language,
+          language,
         });
         this.embeddingCache.set(key, embedding);
       }

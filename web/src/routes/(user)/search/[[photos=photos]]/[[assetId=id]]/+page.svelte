@@ -23,6 +23,7 @@
   import { lang, locale } from '#lib/stores/preferences.store.ts';
   import { parseUtcDate } from '#lib/utils/date-time.ts';
   import { isAlbumsRoute, isPeopleRoute } from '#lib/utils/navigation.ts';
+  import { getSearchQueryLanguage } from '#lib/utils/search-language.ts';
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
   import {
     AssetVisibility,
@@ -59,8 +60,9 @@
 
   const isSmartSearch = $derived(('query' in terms || 'queryAssetId' in terms) && config.machineLearning.clip.enabled);
   const searchDto = $derived({ withExif: true, visibility: AssetVisibility.Timeline, ...terms });
+  const searchLanguage = $derived(getSearchQueryLanguage(terms.query, $lang));
   const searchOptions = $derived(
-    isSmartSearch ? searchSmartQuery({ ...searchDto, language: $lang }) : searchAssetsQuery(searchDto),
+    isSmartSearch ? searchSmartQuery({ ...searchDto, language: searchLanguage }) : searchAssetsQuery(searchDto),
   );
   const resultsQuery = createInfiniteQuery(() => searchOptions);
   const searchResultAssets = $derived(resultsQuery.data?.pages.flatMap(({ assets }) => assets.items) ?? []);
