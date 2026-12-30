@@ -292,7 +292,10 @@ export class JobRepository {
       if ((await redis.exists(key)) === 0) {
         return;
       }
-      await redis.hsetnx(key, 'pausedAt', Date.now());
+      if (await redis.hget(key, 'pausedAt')) {
+        return;
+      }
+      await redis.hset(key, 'pausedAt', Date.now());
     } catch (error) {
       this.logger.debug(`Unable to mark queue run paused: ${this.errorMessage(error)}`);
     }

@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { createQuery } from '#lib/queries/client.ts';
-  import { getQueueSnapshotsQuery } from '#lib/queries/queue.query.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
   import type { QueueWithRun } from '#lib/types.ts';
   import type { QueueResponseDto } from '@immich/sdk';
@@ -13,7 +11,6 @@
 
   let { queue, detailed = false }: Props = $props();
 
-  const snapshotsQuery = createQuery(getQueueSnapshotsQuery);
   const run = $derived((queue as QueueWithRun).run);
 
   const formatDuration = (ms: number) => {
@@ -30,33 +27,11 @@
     return `${seconds}s`;
   };
 
-  const samples = $derived.by(() => {
-    const items: Array<{ timestamp: number; processed: number }> = [];
-    for (const { timestamp, snapshot } of snapshotsQuery.data) {
-      const item = snapshot?.find((queueItem) => queueItem.name === queue.name) as QueueWithRun | undefined;
-      if (item?.run) {
-        items.push({ timestamp, processed: item.run.processed });
-      }
-    }
-    return items;
-  });
-
   const rate = $derived.by(() => {
-    if (queue.isPaused) {
+    if (!run || run.elapsedMs <= 0 || run.processed <= 0) {
       return null;
     }
-    const now = Date.now();
-    const recent = samples.filter(({ timestamp }) => timestamp >= now - 20_000);
-    if (recent.length < 2) {
-      return null;
-    }
-    const first = recent[0];
-    const last = recent[recent.length - 1];
-    const elapsedSeconds = (last.timestamp - first.timestamp) / 1000;
-    if (elapsedSeconds <= 0) {
-      return null;
-    }
-    return Math.max(0, (last.processed - first.processed) / elapsedSeconds);
+    return run.processed / (run.elapsedMs / 1000);
   });
 
   const total = $derived(run?.total ?? 0);
@@ -65,7 +40,6 @@
   const percent = $derived(total > 0 ? Math.min(100, (processed / total) * 100) : 0);
   const finished = $derived(total > 0 && remaining === 0 && processed >= total);
   const etaMs = $derived(rate && rate > 0 ? (remaining / rate) * 1000 : null);
-  const avgMs = $derived(run && run.processed > 0 ? run.elapsedMs / run.processed : null);
 
   const percentLabel = $derived(percent.toLocaleString($locale, { maximumFractionDigits: 1 }));
   const rateLabel = $derived(
@@ -80,7 +54,6 @@
     }
     return formatDuration(etaMs);
   });
-  const avgLabel = $derived(avgMs === null ? '—' : avgMs.toLocaleString($locale, { maximumFractionDigits: 0 }));
 </script>
 
 {#if run && run.total > 0}
@@ -115,13 +88,10 @@
       <span>{$t('queue_run_rate', { values: { rate: rateLabel } })}</span>
       <span>{$t('queue_run_eta', { values: { eta: etaLabel } })}</span>
       <span>{$t('queue_run_elapsed', { values: { elapsed: formatDuration(run.elapsedMs) } })}</span>
-      {#if detailed}
-        <span>{$t('queue_run_avg', { values: { value: avgLabel } })}</span>
-        {#if run.failed > 0}
-          <span class="text-red-500">
-            {$t('queue_run_failed', { values: { count: run.failed.toLocaleString($locale) } })}
-          </span>
-        {/if}
+      {#if detailed && run.failed > 0}
+        <span class="text-red-500">
+          {$t('queue_run_failed', { values: { count: run.failed.toLocaleString($locale) } })}
+        </span>
       {/if}
     </div>
   </div>
