@@ -3,6 +3,7 @@
   import { Route } from '#lib/route.ts';
   import { asQueueItem } from '#lib/services/queue.service.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
+  import type { QueueWithRun } from '#lib/types.ts';
   import { transformToTitleCase } from '#lib/utils.ts';
   import { QueueCommand, type QueueCommandDto, type QueueResponseDto } from '@immich/sdk';
   import { Badge, Icon, IconButton, Link } from '@immich/ui';
@@ -21,6 +22,7 @@
   import { t } from 'svelte-i18n';
   import QueueCardBadge from './QueueCardBadge.svelte';
   import QueueCardButton from './QueueCardButton.svelte';
+  import QueueRunStats from './QueueRunStats.svelte';
 
   interface Props {
     queue: QueueResponseDto;
@@ -36,6 +38,7 @@
 
   const { icon, title, subtitle } = $derived(asQueueItem($t, queue));
   const { statistics } = $derived(queue);
+  const run = $derived((queue as QueueWithRun).run);
   let waitingCount = $derived(statistics.waiting + statistics.delayed);
   let isIdle = $derived(statistics.active + statistics.waiting === 0 && !queue.isPaused);
   let multipleButtons = $derived(allText || refreshText);
@@ -117,6 +120,10 @@
           <p>{$t('waiting')}</p>
         </div>
       </div>
+
+      {#if run && run.total > 0}
+        <QueueRunStats {queue} />
+      {/if}
     </div>
   </div>
   <div class="flex w-full flex-row sm:w-32 sm:flex-col">
