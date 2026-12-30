@@ -2,6 +2,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { ModuleRef, Reflector } from '@nestjs/core';
 import { JobsOptions, Queue, Worker } from 'bullmq';
+import { Redis } from 'ioredis';
 import { setTimeout } from 'node:timers/promises';
 import { JOBS_CLEAN_BATCH_SIZE } from 'src/constants.js';
 import { JobConfig } from 'src/decorators.js';
@@ -20,6 +21,16 @@ type JobMapItem = {
   label: string;
 };
 
+export type QueueRunRecord = {
+  startedAt: number;
+  total: number;
+  processed: number;
+  failed: number;
+  durationMs: number;
+  pausedMs: number;
+  pausedAt: number | null;
+};
+
 const WORKER_WATCH_INTERVAL_MS = 30_000;
 
 @Injectable()
@@ -28,6 +39,7 @@ export class JobRepository {
   private handlers: Partial<Record<JobName, JobMapItem>> = {};
   private workerWatcher?: ReturnType<typeof setInterval>;
   private microservicesPresent = true;
+  private redis?: Redis;
 
   constructor(
     private moduleRef: ModuleRef,
@@ -105,12 +117,13 @@ export class JobRepository {
   }
 
   teardown() {
-    if (!this.workerWatcher) {
-      return;
+    if (this.workerWatcher) {
+      clearInterval(this.workerWatcher);
+      this.workerWatcher = undefined;
     }
 
-    clearInterval(this.workerWatcher);
-    this.workerWatcher = undefined;
+    this.redis?.disconnect();
+    this.redis = undefined;
   }
 
   private async checkWorkers() {
@@ -165,11 +178,17 @@ export class JobRepository {
     return this.getQueue(name).isPaused();
   }
 
-  pause(name: QueueName) {
+  async pause(name: QueueName) {
+    if (name === QueueName.Ocr) {
+      await this.markQueueRunPaused(name);
+    }
     return this.getQueue(name).pause();
   }
 
-  resume(name: QueueName) {
+  async resume(name: QueueName) {
+    if (name === QueueName.Ocr) {
+      await this.markQueueRunResumed(name);
+    }
     return this.getQueue(name).resume();
   }
 
@@ -197,6 +216,106 @@ export class JobRepository {
       'delayed',
       'waiting',
     ) as unknown as Promise<JobCounts>;
+  }
+
+  async startQueueRun(queueName: QueueName, total: number): Promise<void> {
+    try {
+      const key = this.queueRunKey(queueName);
+      const now = Date.now();
+      await this.getRedis()
+        .multi()
+        .del(key)
+        .hset(key, {
+          startedAt: now,
+          total,
+          processed: 0,
+          failed: 0,
+          durationMs: 0,
+          pausedMs: 0,
+          pausedAt: '',
+        })
+        .exec();
+    } catch (error) {
+      this.logger.debug(`Unable to start queue run stats: ${this.errorMessage(error)}`);
+    }
+  }
+
+  async recordQueueRunJob(queueName: QueueName, durationMs: number, failed: boolean): Promise<void> {
+    try {
+      const key = this.queueRunKey(queueName);
+      const pipeline = this.getRedis().pipeline();
+      pipeline.hincrby(key, 'processed', 1);
+      pipeline.hincrby(key, 'durationMs', Math.max(0, Math.round(durationMs)));
+      if (failed) {
+        pipeline.hincrby(key, 'failed', 1);
+      }
+      await pipeline.exec();
+    } catch (error) {
+      this.logger.debug(`Unable to record queue run stats: ${this.errorMessage(error)}`);
+    }
+  }
+
+  async getQueueRun(queueName: QueueName): Promise<QueueRunRecord | null> {
+    try {
+      const data = await this.getRedis().hgetall(this.queueRunKey(queueName));
+      if (!data.startedAt) {
+        return null;
+      }
+      return {
+        startedAt: Number(data.startedAt),
+        total: Number(data.total ?? 0),
+        processed: Number(data.processed ?? 0),
+        failed: Number(data.failed ?? 0),
+        durationMs: Number(data.durationMs ?? 0),
+        pausedMs: Number(data.pausedMs ?? 0),
+        pausedAt: data.pausedAt ? Number(data.pausedAt) : null,
+      };
+    } catch (error) {
+      this.logger.debug(`Unable to read queue run stats: ${this.errorMessage(error)}`);
+      return null;
+    }
+  }
+
+  private getRedis() {
+    this.redis ??= new Redis({ ...this.configRepository.getEnv().redis, lazyConnect: true });
+    return this.redis;
+  }
+
+  private queueRunKey(queueName: QueueName) {
+    return `immich:queue-run:${queueName}`;
+  }
+
+  private async markQueueRunPaused(queueName: QueueName) {
+    try {
+      const redis = this.getRedis();
+      const key = this.queueRunKey(queueName);
+      if ((await redis.exists(key)) === 0) {
+        return;
+      }
+      await redis.hsetnx(key, 'pausedAt', Date.now());
+    } catch (error) {
+      this.logger.debug(`Unable to mark queue run paused: ${this.errorMessage(error)}`);
+    }
+  }
+
+  private async markQueueRunResumed(queueName: QueueName) {
+    try {
+      const redis = this.getRedis();
+      const key = this.queueRunKey(queueName);
+      const [pausedAt, pausedMs] = await redis.hmget(key, 'pausedAt', 'pausedMs');
+      if (!pausedAt) {
+        return;
+      }
+      const now = Date.now();
+      const totalPausedMs = (Number(pausedMs) || 0) + Math.max(0, now - Number(pausedAt));
+      await redis.hset(key, { pausedMs: totalPausedMs, pausedAt: '' });
+    } catch (error) {
+      this.logger.debug(`Unable to mark queue run resumed: ${this.errorMessage(error)}`);
+    }
+  }
+
+  private errorMessage(error: unknown) {
+    return error instanceof Error ? error.message : String(error);
   }
 
   private getQueueName(name: JobName) {

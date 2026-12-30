@@ -196,11 +196,34 @@ export class QueueService extends BaseService {
   }
 
   private async getByName(name: QueueName): Promise<QueueResponseDto> {
-    const [statistics, isPaused] = await Promise.all([
+    const [statistics, isPaused, run] = await Promise.all([
       this.jobRepository.getJobCounts(name),
       this.jobRepository.isPaused(name),
+      name === QueueName.Ocr ? this.jobRepository.getQueueRun(name) : Promise.resolve(null),
     ]);
-    return { name, isPaused, statistics: { ...statistics, paused: 0 } };
+    if (!run) {
+      return { name, isPaused, statistics: { ...statistics, paused: 0 } };
+    }
+
+    const now = Date.now();
+    const elapsedMs = Math.max(
+      0,
+      now - run.startedAt - run.pausedMs - (run.pausedAt ? Math.max(0, now - run.pausedAt) : 0),
+    );
+
+    return {
+      name,
+      isPaused,
+      statistics: { ...statistics, paused: 0 },
+      run: {
+        startedAt: run.startedAt,
+        elapsedMs,
+        total: run.total,
+        processed: run.processed,
+        failed: run.failed,
+        durationMs: run.durationMs,
+      },
+    };
   }
 
   private async start(name: QueueName, { force }: QueueCommandDto): Promise<void> {

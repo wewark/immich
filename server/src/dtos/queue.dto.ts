@@ -58,8 +58,22 @@ export class QueueJobResponseDto extends createZodDto({
 
 export class QueueStatisticsDto extends createZodDto(QueueStatisticsSchema) {}
 
+export const QueueRunSchema = z
+  .object({
+    startedAt: z.int().describe('Timestamp when the queue run started'),
+    elapsedMs: z.int().describe('Active elapsed time of the queue run in milliseconds'),
+    total: z.int().describe('Total number of jobs in the queue run'),
+    processed: z.int().describe('Number of jobs processed in the queue run'),
+    failed: z.int().describe('Number of failed jobs in the queue run'),
+    durationMs: z.int().describe('Total processing time of jobs in the queue run in milliseconds'),
+  })
+  .meta({ id: 'QueueRunDto' });
+
+export class QueueRunDto extends createZodDto(QueueRunSchema) {}
+
 export class QueueResponseDto extends createZodDto({
   name: QueueNameSchema,
   isPaused: z.boolean().describe('Whether the queue is paused'),
   statistics: QueueStatisticsSchema,
+  run: QueueRunSchema.optional(),
 }) {}

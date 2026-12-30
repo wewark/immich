@@ -22,5 +22,8 @@ export const newJobRepositoryMock = (): Mocked<RepositoryInterface<JobRepository
     clear: vitest.fn(),
     waitForQueueCompletion: vitest.fn(),
     removeJob: vitest.fn(),
+    startQueueRun: vitest.fn().mockImplementation(() => Promise.resolve()),
+    recordQueueRunJob: vitest.fn().mockImplementation(() => Promise.resolve()),
+    getQueueRun: vitest.fn().mockImplementation(() => Promise.resolve(null)),
   };
 };

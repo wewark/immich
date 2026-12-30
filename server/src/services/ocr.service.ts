@@ -32,8 +32,10 @@ export class OcrService extends BaseService {
     const models = getOcrModelNames(machineLearning.ocr).map((modelName) => ({ modelName, optionsHash }));
 
     const buckets = new Map<number, string[]>();
+    let total = 0;
     for await (const assets of batched(this.assetJobRepository.streamForOcrJob(force, models))) {
       for (const asset of assets) {
+        total++;
         const bucket = getOcrShapeBucket(asset, machineLearning.ocr.maxResolution);
         const ids = buckets.get(bucket);
         if (ids) {
@@ -44,7 +46,14 @@ export class OcrService extends BaseService {
       }
     }
 
-    for (const bucket of buckets.keys().toArray().sort((a, b) => a - b)) {
+    if (total > 0) {
+      await this.jobRepository.startQueueRun(QueueName.Ocr, total);
+    }
+
+    for (const bucket of buckets
+      .keys()
+      .toArray()
+      .sort((a, b) => a - b)) {
       for (const ids of chunk(buckets.get(bucket)!, JOBS_ASSET_PAGINATION_SIZE)) {
         await this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.Ocr, data: { id } })));
       }
@@ -55,6 +64,21 @@ export class OcrService extends BaseService {
 
   @OnJob({ name: JobName.Ocr, queue: QueueName.Ocr })
   async handleOcr({ id }: JobOf<JobName.Ocr>): Promise<JobStatus> {
+    const startedAt = Date.now();
+    let failed = false;
+    try {
+      const status = await this.processOcr(id);
+      failed = status === JobStatus.Failed;
+      return status;
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      await this.jobRepository.recordQueueRunJob(QueueName.Ocr, Date.now() - startedAt, failed);
+    }
+  }
+
+  private async processOcr(id: string): Promise<JobStatus> {
     const { machineLearning } = await this.getConfig({ withCache: true });
     if (!isOcrEnabled(machineLearning)) {
       return JobStatus.Skipped;
