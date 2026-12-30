@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { OCR } from 'src/repositories/machine-learning.repository.js';
 
-const ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const ARABIC_SCRIPT = /[\u{0600}-\u{06FF}\u{0750}-\u{077F}\u{08A0}-\u{08FF}\u{FB50}-\u{FDFF}\u{FE70}-\u{FEFF}]/u;
 
 export type OcrModelResult = {
   modelName: string;
