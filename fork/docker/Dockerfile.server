@@ -1,0 +1,4 @@
+ARG BASE_VERSION=4.0.1
+FROM ghcr.io/immich-app/immich-server:v${BASE_VERSION}
+COPY www /build/www
+COPY server-dist /usr/src/app/server/dist
